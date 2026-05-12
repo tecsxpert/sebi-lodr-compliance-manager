@@ -1,0 +1,59 @@
+# ------------------------------------------------------------------ #
+#  NEVER remove .env from this file                                    #
+# ------------------------------------------------------------------ #
+
+# Secrets — NEVER commit these
+.env
+
+# Java / Spring Boot
+target/
+*.class
+*.jar
+*.war
+*.ear
+.mvn/
+!.mvn/wrapper/maven-wrapper.jar
+!.mvn/wrapper/maven-wrapper.properties
+
+# Python
+__pycache__/
+*.py[cod]
+*.pyo
+*.pyd
+.Python
+*.egg-info/
+dist/
+build/
+.eggs/
+venv/
+env/
+.venv/
+
+# ChromaDB — large local vector store
+chroma_data/
+
+# Node / React
+node_modules/
+dist/
+.vite/
+
+# IDE files
+.idea/
+.vscode/
+*.iml
+*.swp
+*.swo
+
+# OS files
+.DS_Store
+Thumbs.db
+
+# Logs
+*.log
+logs/
+
+# Test coverage
+htmlcov/
+.coverage
+coverage.xml
+jacoco.xml
