@@ -1,0 +1,165 @@
+version: "3.9"
+
+# ------------------------------------------------------------------ #
+#  SEBI LODR Compliance Manager — Full Stack                           #
+#  Start everything: docker-compose up --build                         #
+#  Reset + reseed:   docker-compose down -v && docker-compose up       #
+# ------------------------------------------------------------------ #
+
+services:
+
+  # ---------------------------------------------------------------- #
+  #  1. PostgreSQL 15 — Primary Database                              #
+  # ---------------------------------------------------------------- #
+  postgres:
+    image: postgres:15-alpine
+    container_name: sebi_postgres
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: ${DB_NAME:-sebi_lodr}
+      POSTGRES_USER: ${DB_USER:-sebi_user}
+      POSTGRES_PASSWORD: ${DB_PASSWORD:-sebi_pass}
+    ports:
+      - "5432:5432"
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${DB_USER:-sebi_user} -d ${DB_NAME:-sebi_lodr}"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 20s
+    networks:
+      - sebi_network
+
+  # ---------------------------------------------------------------- #
+  #  2. Redis 7 — Cache + Rate Limiting                               #
+  # ---------------------------------------------------------------- #
+  redis:
+    image: redis:7-alpine
+    container_name: sebi_redis
+    restart: unless-stopped
+    command: redis-server --maxmemory 256mb --maxmemory-policy allkeys-lru
+    ports:
+      - "6379:6379"
+    volumes:
+      - redis_data:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    networks:
+      - sebi_network
+
+  # ---------------------------------------------------------------- #
+  #  3. Spring Boot Backend — Port 8080                               #
+  # ---------------------------------------------------------------- #
+  backend:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+    container_name: sebi_backend
+    restart: unless-stopped
+    environment:
+      DB_HOST: postgres
+      DB_PORT: 5432
+      DB_NAME: ${DB_NAME:-sebi_lodr}
+      DB_USER: ${DB_USER:-sebi_user}
+      DB_PASSWORD: ${DB_PASSWORD:-sebi_pass}
+      REDIS_HOST: redis
+      REDIS_PORT: 6379
+      JWT_SECRET: ${JWT_SECRET:-change_this_in_production_use_a_long_random_string}
+      JWT_EXPIRY_MS: ${JWT_EXPIRY_MS:-86400000}
+      AI_SERVICE_URL: http://ai-service:5000
+      MAIL_HOST: ${MAIL_HOST:-smtp.gmail.com}
+      MAIL_PORT: ${MAIL_PORT:-587}
+      MAIL_USERNAME: ${MAIL_USERNAME:-}
+      MAIL_PASSWORD: ${MAIL_PASSWORD:-}
+      SPRING_PROFILES_ACTIVE: ${SPRING_PROFILES_ACTIVE:-prod}
+    ports:
+      - "8080:8080"
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      ai-service:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD-SHELL", "curl -f http://localhost:8080/actuator/health || exit 1"]
+      interval: 30s
+      timeout: 10s
+      retries: 5
+      start_period: 60s
+    networks:
+      - sebi_network
+
+  # ---------------------------------------------------------------- #
+  #  4. Flask AI Microservice — Port 5000                             #
+  # ---------------------------------------------------------------- #
+  ai-service:
+    build:
+      context: ./ai-service
+      dockerfile: Dockerfile
+    container_name: sebi_ai
+    restart: unless-stopped
+    environment:
+      GROQ_API_KEY: ${GROQ_API_KEY}
+      FLASK_ENV: ${FLASK_ENV:-production}
+      PORT: 5000
+      REDIS_URL: redis://redis:6379
+      CHROMA_DB_PATH: /app/chroma_data
+    ports:
+      - "5000:5000"
+    volumes:
+      - chroma_data:/app/chroma_data
+    depends_on:
+      redis:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD-SHELL", "curl -f http://localhost:5000/health || exit 1"]
+      interval: 30s
+      timeout: 10s
+      retries: 5
+      start_period: 40s
+    networks:
+      - sebi_network
+
+  # ---------------------------------------------------------------- #
+  #  5. React Frontend — Port 80                                      #
+  # ---------------------------------------------------------------- #
+  frontend:
+    build:
+      context: ./frontend
+      dockerfile: Dockerfile
+    container_name: sebi_frontend
+    restart: unless-stopped
+    ports:
+      - "80:80"
+    depends_on:
+      backend:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD-SHELL", "curl -f http://localhost:80 || exit 1"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 20s
+    networks:
+      - sebi_network
+
+# ------------------------------------------------------------------ #
+#  Volumes                                                             #
+# ------------------------------------------------------------------ #
+volumes:
+  postgres_data:
+  redis_data:
+  chroma_data:
+
+# ------------------------------------------------------------------ #
+#  Network                                                             #
+# ------------------------------------------------------------------ #
+networks:
+  sebi_network:
+    driver: bridge
